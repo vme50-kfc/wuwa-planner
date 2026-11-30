@@ -17,11 +17,12 @@
   let element = 'all';
   let activeTeam = links[0]?.dataset.team || '01';
 
+  // Earlier planner links used P2 and P3 before these teams were saved in-game.
+  const teamAliases = { P2: '19', P3: '04' };
+
   function requestedTeam() {
-    const m = location.hash.match(/^#team-(\d{2}|P\d+)$/i);
-    if (!m) return null;
-    const raw = m[1];
-    return raw.toUpperCase();
+    const team = location.hash.match(/^#team-(\d{2}|P\d+)$/i)?.[1].toUpperCase();
+    return teamAliases[team] || team || null;
   }
 
   function setGroup(next) {

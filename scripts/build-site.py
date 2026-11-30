@@ -55,7 +55,7 @@ GROUP_META = {
     'main': {'label': '主力队', 'short': '主力'},
     'swap': {'label': '常用替换', 'short': '常用'},
     'reserve': {'label': '备用队', 'short': '备用'},
-    'planned': {'label': '预设外', 'short': '预设外'},
+    'planned': {'label': '规划队', 'short': '规划'},
 }
 
 HIGHLIGHT_RULES = [
@@ -509,8 +509,9 @@ pulls_md = (ROOT / 'plans/pulls.md').read_text()
 
 roster_md, planned_md = rotation_md.split('\n## 预设外的队伍\n', 1)
 team_matches = list(re.finditer(r'^### (\d{2}) 号队\n\n\*\*(.+)\*\*\n', roster_md, re.M))
-presets = {row[0]: row[2] for row in tables(teams_md)[0][2:]}
-assert [m[1] for m in team_matches] == [f'{i:02}' for i in range(1, 21)]
+presets = {num: (name, members, use) for num, name, members, use, _ in tables(teams_md)[0][2:]}
+assert [m[1] for m in team_matches] == list(presets) == [f'{i:02}' for i in range(1, 21)]
+assert all(names == presets[num][1] for num, names in (m.groups() for m in team_matches))
 
 # Parse subtitles for teams outside the saved presets from plans/teams.md
 planned_subtitles = {}
@@ -523,6 +524,8 @@ if '## 预设外的队伍' in teams_md:
 all_teams = []
 for i, match in enumerate(team_matches):
     num, names = match.groups()
+    preset_name, _, purpose = presets[num]
+    subtitle = f'{preset_name} · {purpose}'
     end = team_matches[i + 1].start() if i + 1 < len(team_matches) else len(roster_md)
     lines = [line for line in roster_md[match.end():end].splitlines() if not line.startswith('## ')]
     group = 'main' if i < 7 else 'swap' if i < 14 else 'reserve'
@@ -531,12 +534,12 @@ for i, match in enumerate(team_matches):
         'id': num,
         'badge': num,
         'title': names,
-        'subtitle': presets[num],
+        'subtitle': subtitle,
         'group': group,
         'members': members,
         'primary_el': element_of(members[0]),
         'lines': lines,
-        'search': f'{num} {names} {presets[num]} {ELEMENTS[element_of(members[0])]["label"]}',
+        'search': f'{num} {names} {subtitle} {ELEMENTS[element_of(members[0])]["label"]}',
     })
 
 planned_matches = list(re.finditer(r'^### (.+)\n\n\*\*(.+)\*\*\n', planned_md, re.M))
@@ -565,7 +568,15 @@ for t in all_teams[:20]:
     for m in t['members']:
         support_freq[m] = support_freq.get(m, 0) + 1
 
-HIGH_CONTESTED = ('千咲', '守岸人', '琳奈', '夏空', '坎特蕾拉', '折枝', '维里奈')
+HIGH_CONTESTED = ('仇远', '莉莉', '千咲', '守岸人', '琳奈', '夏空', '坎特蕾拉', '折枝', '维里奈')
+
+tower_teams = [all_teams[i - 1] for i in (2, 3, 4)]
+assert len({member for team in tower_teams for member in team['members']}) == 3 * len(tower_teams)
+tower_chips = '<span class="tower-plus" aria-hidden="true">+</span>'.join(
+    f'<a class="tower-chip" href="#team-{t["id"]}" data-el="{t["primary_el"]}">'
+    f'<span>{t["id"]}</span> {escape(" · ".join(t["members"]))}</a>'
+    for t in tower_teams
+)
 
 team_links = []
 team_panels = []
@@ -664,8 +675,8 @@ for row in build_rows:
 # Follow-up resonator cards (心 & 爱弥斯)
 followup_cards = []
 for rank, (f_name, f_team, f_note) in enumerate([
-    ('心', 'P1', '收尾主队后优先拉至 Lv80→Lv90，搭配已有专武玉阙玄华与衔梦照世之心 5 件，备战锁暝导电同奏队。'),
-    ('爱弥斯', 'P2', '心成型后按热熔深塔需求开启培养，配长路启航之星 5 件与辛吉勒姆，过渡借用 Lv90 千古洑流。'),
+    ('心', '10', '先练到 Lv80 并配已有专武玉阙玄华，用 10 号莉莉版或 17 号守岸人版练同奏。'),
+    ('爱弥斯', '19', '用已保存的 19 号队复测震谐循环，再按实际缺口补武器、技能和声骸。'),
 ], start=len(build_rows) + 1):
     el = element_of(f_name)
     st = snapshot['charStates'].get(f_name)
@@ -682,7 +693,7 @@ for rank, (f_name, f_team, f_note) in enumerate([
     )
 
 weekly_html = render_weekly_checklist(builds_md)
-build_summary = next(line for line in builds_md.splitlines() if line.startswith('第 2 队'))
+build_summary = next(line for line in builds_md.splitlines() if line.startswith('当前出战为'))
 build_references = next(line for line in builds_md.splitlines() if line.startswith('角色机制参考'))
 build_materials = next(line for line in builds_md.splitlines() if line.startswith('波片先补'))
 
@@ -792,7 +803,7 @@ index = f"""<!doctype html>
           <div class="hero-telemetry">
             <span class="telemetry-pill"><span class="pulse-dot" aria-hidden="true"></span>版本 {escape(snapshot['version'])}</span>
             <span class="telemetry-pill">{escape(snapshot['date'])} 账号快照</span>
-            <span class="telemetry-pill">20 预设 + 2 规划队</span>
+            <span class="telemetry-pill">{len(team_matches)} 预设 + {len(planned_matches)} 规划队</span>
           </div>
           <p class="hero-text">围绕角色养成缺口、锁暝唤取保底试算与全阵容轮切手法打造的共鸣战术终端。</p>
           <div class="hero-links">
@@ -806,8 +817,8 @@ index = f"""<!doctype html>
 
     <aside class="overview" aria-label="当前规划重点">
       <div class="wrap overview-grid">
-        <a class="overview-card spotlight-card" href="#builds">
-          <span class="ov-label">当前出战与养成优先</span>
+        <a class="overview-card spotlight-card" href="#team-04">
+          <span class="ov-label">当前出战 · 04 号西仇莉声骸</span>
           <strong class="ov-value">西格莉卡 · 仇远 · 莉莉</strong>
           <span class="ov-sub">先打通两轮循环，再补弗洛洛、琳奈和心</span>
         </a>
@@ -849,13 +860,9 @@ index = f"""<!doctype html>
       <div class="tower-preset-bar" aria-label="深塔三队无冲突推荐">
         <span class="tower-label">深塔无冲突推荐</span>
         <div class="tower-chips">
-          <a class="tower-chip" href="#team-01" data-el="glacio"><span>01</span> 绯雪 · 琳奈 · 千咲</a>
-          <span class="tower-plus" aria-hidden="true">+</span>
-          <a class="tower-chip" href="#team-03" data-el="havoc"><span>03</span> 弗洛洛 · 坎特蕾拉 · 仇远</a>
-          <span class="tower-plus" aria-hidden="true">+</span>
-          <a class="tower-chip" href="#team-05" data-el="aero"><span>05</span> 卡提希娅 · 夏空 · 气动主</a>
+          {tower_chips}
           <span class="tower-sep" aria-hidden="true">/</span>
-          <a class="tower-chip tower-chip-opt" href="#team-11" data-el="spectro"><span>11</span> 今汐 · 折枝 · 维里奈（衍射补位）</a>
+          <a class="tower-chip tower-chip-opt" href="#team-18" data-el="spectro"><span>18</span> 今汐 · 折枝 · 维里奈（衍射补位）</a>
         </div>
       </div>
 
@@ -881,7 +888,7 @@ index = f"""<!doctype html>
               <button type="button" data-filter="main" aria-pressed="false">主力</button>
               <button type="button" data-filter="swap" aria-pressed="false">常用</button>
               <button type="button" data-filter="reserve" aria-pressed="false">备用</button>
-              <button type="button" data-filter="planned" aria-pressed="false">预设外</button>
+              <button type="button" data-filter="planned" aria-pressed="false">规划</button>
             </div>
             <div class="element-filters" role="group" aria-label="按主 C 属性筛选">
               <button type="button" class="el-filter" data-el-filter="all" aria-pressed="true">全属性</button>
