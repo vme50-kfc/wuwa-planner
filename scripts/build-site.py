@@ -28,6 +28,7 @@ CHAR_ELEMENT = {
     '夏空': 'aero',
     '忌炎': 'aero',
     '仇远': 'aero',
+    '西格莉卡': 'aero',
     '漂泊者·气动': 'aero',
     '弗洛洛': 'havoc',
     '坎特蕾拉': 'havoc',
@@ -39,6 +40,7 @@ CHAR_ELEMENT = {
     '菲比': 'spectro',
     '今汐': 'spectro',
     '琳奈': 'spectro',
+    '莉莉': 'spectro',
     '相里要': 'electro',
     '吟霖': 'electro',
     '心': 'electro',
@@ -53,7 +55,7 @@ GROUP_META = {
     'main': {'label': '主力队', 'short': '主力'},
     'swap': {'label': '常用替换', 'short': '常用'},
     'reserve': {'label': '备用队', 'short': '备用'},
-    'planned': {'label': '规划中', 'short': '规划'},
+    'planned': {'label': '预设外', 'short': '预设外'},
 }
 
 HIGHLIGHT_RULES = [
@@ -392,6 +394,8 @@ def parse_build_team_chips(team_spec):
             team_nums.extend(f'{n:02}' for n in range(start, stop + 1))
         elif token.isdigit():
             team_nums.append(token.zfill(2))
+        elif re.fullmatch(r'P\d+', token):
+            team_nums.append(token)
     has_more = '等' in raw_teams
     chips = [
         f'<a class="mini-team-chip" href="#team-{num}">#{num}</a>'
@@ -503,15 +507,15 @@ teams_md = (ROOT / 'plans/teams.md').read_text()
 builds_md = (ROOT / 'plans/builds.md').read_text()
 pulls_md = (ROOT / 'plans/pulls.md').read_text()
 
-roster_md, planned_md = rotation_md.split('\n## 规划中的队伍\n', 1)
+roster_md, planned_md = rotation_md.split('\n## 预设外的队伍\n', 1)
 team_matches = list(re.finditer(r'^### (\d{2}) 号队\n\n\*\*(.+)\*\*\n', roster_md, re.M))
 presets = {row[0]: row[2] for row in tables(teams_md)[0][2:]}
 assert [m[1] for m in team_matches] == [f'{i:02}' for i in range(1, 21)]
 
-# Parse planned teams subtitles from plans/teams.md
+# Parse subtitles for teams outside the saved presets from plans/teams.md
 planned_subtitles = {}
-if '## 规划中的队伍' in teams_md:
-    for line in teams_md.split('## 规划中的队伍', 1)[1].splitlines():
+if '## 预设外的队伍' in teams_md:
+    for line in teams_md.split('## 预设外的队伍', 1)[1].splitlines():
         pm = re.match(r'^- \*\*(.+?)\*\*，(.+?)(?:\s*\[|$)', line.strip())
         if pm:
             planned_subtitles[pm.group(1).strip()] = pm.group(2).strip('。 ')
@@ -657,21 +661,22 @@ for row in build_rows:
         f'</li>'
     )
 
-# Follow-up planned resonators card (心 & 爱弥斯)
+# Follow-up resonator cards (心 & 爱弥斯)
 followup_cards = []
 for rank, (f_name, f_team, f_note) in enumerate([
     ('心', 'P1', '收尾主队后优先拉至 Lv80→Lv90，搭配已有专武玉阙玄华与衔梦照世之心 5 件，备战锁暝导电同奏队。'),
     ('爱弥斯', 'P2', '心成型后按热熔深塔需求开启培养，配长路启航之星 5 件与辛吉勒姆，过渡借用 Lv90 千古洑流。'),
-], start=6):
+], start=len(build_rows) + 1):
     el = element_of(f_name)
-    st = snapshot['charStates'].get(f_name, '')
+    st = snapshot['charStates'].get(f_name)
+    state_html = f'<p class="followup-snap">{escape(st)}</p>' if st else ''
     followup_cards.append(
         f'<div class="followup-card spotlight-card" data-el="{el}">'
         f'<div class="followup-head">'
         f'<span class="followup-title"><span class="build-rank">{rank:02}</span><strong>{f_name}</strong>{element_badge(el)}</span>'
         f'<a class="mini-team-chip" href="#team-{f_team}">查看 {f_team} 手法 ↗</a>'
         f'</div>'
-        f'<p class="followup-snap">{escape(st)}</p>'
+        f'{state_html}'
         f'<p class="followup-note">{f_note}</p>'
         f'</div>'
     )
@@ -683,12 +688,16 @@ build_materials = next(line for line in builds_md.splitlines() if line.startswit
 
 # Pulls tables
 budget_tables = tables(pulls_md)
-budget_html = render_budget_table(budget_tables[1], '锁暝最坏情况预算对照表', max_need=33760)
+base_target_pulls = max(0, (80 if snapshot['guaranteed'] else 160) - snapshot['charPity'] - snapshot['radiant'])
+base_weapon_pulls = max(0, 80 - snapshot['weapPity'] - snapshot['forging'])
+base_target_total = base_target_pulls * 160
+max_budget = (base_target_pulls + base_weapon_pulls) * 160
+budget_html = render_budget_table(budget_tables[1], '锁暝最坏情况预算对照表', max_need=max_budget or 1)
 base_cost_html = render_budget_table(budget_tables[0], '扣除垫抽与波纹后的保底预算')
-base_deficit = parse_int(budget_tables[1][3][2])  # 18,912
-base_target_total = 24800
-base_ready_pct = max(0, min(100, round((base_target_total - base_deficit) / base_target_total * 100)))
 convertible_astrite = snapshot['astrite'] + snapshot['lunite']
+base_deficit = max(0, base_target_total - convertible_astrite)
+base_ready_pct = round((base_target_total - base_deficit) / base_target_total * 100) if base_target_total else 100
+char_guarantee_label = '大保底' if snapshot['guaranteed'] else '小保底'
 convertible_pulls, remaining_astrite = divmod(convertible_astrite, 160)
 budget_method, budget_references = pulls_md.split('\n### 库存变化后怎么算\n', 1)[1].split('\n## ', 1)[0].strip().split('\n\n')
 budget_method_html = ''.join(f'<li>{inline(line.split(". ", 1)[1])}</li>' for line in budget_method.splitlines())
@@ -722,7 +731,7 @@ index = f"""<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="鸣潮账号养成、锁暝抽卡预算试算与 20+2 队实战操作手法终端。">
+  <meta name="description" content="鸣潮账号养成、锁暝抽卡预算试算与 {len(all_teams)} 队实战手法。">
   <title>鸣潮 · 共鸣账号规划终端</title>
   <link rel="icon" type="image/x-icon" sizes="36x36" href="{asset('favicon.ico')}">
   <script src="{asset('theme.js')}"></script>
@@ -745,7 +754,7 @@ index = f"""<!doctype html>
         <span class="brand-sub">共鸣规划终端</span>
       </a>
       <nav class="main-nav" aria-label="站点导航">
-        <a href="#teams" data-nav="teams">22 队手法</a>
+        <a href="#teams" data-nav="teams">{len(all_teams)} 队手法</a>
         <a href="#builds" data-nav="builds">角色养成</a>
         <a href="#pulls" data-nav="pulls">锁暝预算</a>
       </nav>
@@ -787,7 +796,7 @@ index = f"""<!doctype html>
           </div>
           <p class="hero-text">围绕角色养成缺口、锁暝唤取保底试算与全阵容轮切手法打造的共鸣战术终端。</p>
           <div class="hero-links">
-            <a class="button primary" href="#teams">进入 22 队手法库 <span aria-hidden="true">↓</span></a>
+            <a class="button primary" href="#teams">进入 {len(all_teams)} 队手法库 <span aria-hidden="true">↓</span></a>
             <a class="button secondary" href="#pulls">锁暝抽卡试算 <span aria-hidden="true">→</span></a>
             <a class="button tertiary" href="#builds">角色养成计划 <span aria-hidden="true">→</span></a>
           </div>
@@ -798,9 +807,9 @@ index = f"""<!doctype html>
     <aside class="overview" aria-label="当前规划重点">
       <div class="wrap overview-grid">
         <a class="overview-card spotlight-card" href="#builds">
-          <span class="ov-label">养成优先顺位</span>
-          <strong class="ov-value">仇远 → 弗洛洛 → 琳奈</strong>
-          <span class="ov-sub">主队收尾后衔接 心 + 玉阙玄华</span>
+          <span class="ov-label">当前出战与养成优先</span>
+          <strong class="ov-value">西格莉卡 · 仇远 · 莉莉</strong>
+          <span class="ov-sub">先打通两轮循环，再补弗洛洛、琳奈和心</span>
         </a>
         <a class="overview-card spotlight-card" href="#team-P1">
           <span class="ov-label">唤取核心目标</span>
@@ -822,7 +831,7 @@ index = f"""<!doctype html>
         <a class="overview-card spotlight-card" href="#pulls">
           <span class="ov-label">快照库存 · {escape(snapshot['date'])}</span>
           <strong class="ov-value ov-tabular">{snapshot['astrite']:,} 星声 / {snapshot['lunite']:,} 月相</strong>
-          <span class="ov-sub">角色垫 {snapshot['charPity']} 抽（小保底） · 武器垫 {snapshot['weapPity']} 抽</span>
+          <span class="ov-sub">角色垫 {snapshot['charPity']} 抽（{char_guarantee_label}） · 武器垫 {snapshot['weapPity']} 抽</span>
         </a>
       </div>
     </aside>
@@ -830,7 +839,7 @@ index = f"""<!doctype html>
     <section class="wrap section reveal" id="teams" aria-labelledby="teams-title">
       <div class="section-heading">
         <div>
-          <p class="eyebrow-sm">RESONANCE ROTATIONS // 20 PRESETS + 2 PLANNED</p>
+          <p class="eyebrow-sm">RESONANCE ROTATIONS</p>
           <h2 id="teams-title">实战阵容与轮切手法</h2>
           <p>按队号、角色名或主 C 属性筛选。先按步骤打通一轮，协奏满后切指定队友触发变奏，再用视频练快切和动画取消。</p>
         </div>
@@ -868,11 +877,11 @@ index = f"""<!doctype html>
               <kbd class="search-kbd" aria-hidden="true">/</kbd>
             </div>
             <div class="filter-buttons" role="group" aria-label="队伍分组">
-              <button type="button" data-filter="all" aria-pressed="true">全部 <span class="count-tag">22</span></button>
+              <button type="button" data-filter="all" aria-pressed="true">全部 <span class="count-tag">{len(all_teams)}</span></button>
               <button type="button" data-filter="main" aria-pressed="false">主力</button>
               <button type="button" data-filter="swap" aria-pressed="false">常用</button>
               <button type="button" data-filter="reserve" aria-pressed="false">备用</button>
-              <button type="button" data-filter="planned" aria-pressed="false">规划</button>
+              <button type="button" data-filter="planned" aria-pressed="false">预设外</button>
             </div>
             <div class="element-filters" role="group" aria-label="按主 C 属性筛选">
               <button type="button" class="el-filter" data-el-filter="all" aria-pressed="true">全属性</button>
@@ -880,7 +889,7 @@ index = f"""<!doctype html>
             </div>
           </div>
           <div class="picker-status">
-            <span id="team-match-count">共 22 支队伍</span>
+            <span id="team-match-count">共 {len(all_teams)} 支队伍</span>
             <button type="button" class="clear-filter-btn" id="clear-team-filters" hidden>重置筛选</button>
           </div>
           <nav aria-label="队号目录" class="team-list">{''.join(team_links)}</nav>
@@ -920,7 +929,7 @@ index = f"""<!doctype html>
         <div>
           <p class="eyebrow-sm">CONVENE FORECAST // WORST-CASE SIMULATION</p>
           <h2 id="pulls-title">锁暝唤取预算与实时试算</h2>
-          <p>默认载入 {escape(snapshot['date'])} 实测库存（角色池垫 {snapshot['charPity']} 抽小保底 · 武器池垫 {snapshot['weapPity']} 抽），可实时输入最新星声与波纹试算缺口。</p>
+          <p>默认载入 {escape(snapshot['date'])} 实测库存，角色池垫 {snapshot['charPity']} 抽（{char_guarantee_label}），武器池垫 {snapshot['weapPity']} 抽。可输入最新星声与波纹试算缺口。</p>
         </div>
         <div class="pulls-links">
           <a class="text-link" href="#pull-budget">账号快照与保底明细 <span aria-hidden="true">↓</span></a>
@@ -960,7 +969,7 @@ index = f"""<!doctype html>
               <div class="readout-meta">
                 <span>折合还需 <strong id="calc-need-pulls">{(base_deficit + 159) // 160}</strong> 抽</span>
                 <span class="meta-dot">·</span>
-                <span>总计目标 <strong id="calc-total-pulls">155</strong> 抽</span>
+                <span>总计目标 <strong id="calc-total-pulls">{base_target_pulls}</strong> 抽</span>
               </div>
               <p class="calc-hint" id="calc-status-note">已计入当前星声与全部月相；出本体后再按剩余库存评估专武沉冥。</p>
             </div>
@@ -1004,8 +1013,8 @@ index = f"""<!doctype html>
             <label class="field-box">
               <span>角色池保底状态</span>
               <select id="in-guarantee">
-                <option value="5050" selected>小保底（最坏 160 抽）</option>
-                <option value="guaranteed">大保底（最坏 80 抽）</option>
+                <option value="5050"{'' if snapshot['guaranteed'] else ' selected'}>小保底（最坏 160 抽）</option>
+                <option value="guaranteed"{' selected' if snapshot['guaranteed'] else ''}>大保底（最坏 80 抽）</option>
               </select>
             </label>
           </div>
@@ -1046,7 +1055,7 @@ index = f"""<!doctype html>
               {base_cost_html}
               <h3>库存变化后怎么算</h3>
               <ol>{budget_method_html}</ol>
-              <p>本体与沉冥合计缺口以快照核算，暂未计入珊瑚换抽和未来活动收入。</p>
+              <p>本体与沉冥合计缺口以当前库存核算。<a href="{REPO}/blob/main/snapshots/{snapshot['date'].replace('.', '-')}.md">查看完整账号快照</a></p>
               <p>{inline(budget_references)}</p>
             </div>
           </details>

@@ -1,6 +1,6 @@
 (() => {
   /* ========================================================================
-     1. 22-Team Interactive Rotation Deck
+     1. Interactive Rotation Deck
      ======================================================================== */
   const search = document.querySelector('#team-search');
   const groupButtons = [...document.querySelectorAll('[data-filter]')];
@@ -264,33 +264,23 @@
      ======================================================================== */
   const CALC_KEY = 'wuwa-convene-v1';
   const snapScript = document.querySelector('#snapshot-data');
-  const snapshot = snapScript ? JSON.parse(snapScript.textContent) : {
-    astrite: 150,
-    lunite: 5738,
-    radiant: 0,
-    forging: 5,
-    charPity: 5,
-    weapPity: 19,
-    guaranteed: false,
-    afterglow: 28,
-  };
-
-  const defaults = {
-    target: 'c0',
-    astrite: snapshot.astrite,
-    lunite: snapshot.lunite,
-    radiant: snapshot.radiant,
-    forging: snapshot.forging,
-    charPity: snapshot.charPity,
-    weapPity: snapshot.weapPity,
-    coral: snapshot.afterglow,
-    guarantee: snapshot.guaranteed ? 'guaranteed' : '5050',
-    useLunite: true,
-    useCoral: false,
-  };
-
   const calcEl = document.querySelector('#convene-calc');
-  if (calcEl) {
+  if (calcEl && snapScript) {
+    const snapshot = JSON.parse(snapScript.textContent);
+    const defaults = {
+      target: 'c0',
+      astrite: snapshot.astrite,
+      lunite: snapshot.lunite,
+      radiant: snapshot.radiant,
+      forging: snapshot.forging,
+      charPity: snapshot.charPity,
+      weapPity: snapshot.weapPity,
+      coral: snapshot.afterglow,
+      guarantee: snapshot.guaranteed ? 'guaranteed' : '5050',
+      useLunite: true,
+      useCoral: false,
+    };
+
     const targetBtns = [...calcEl.querySelectorAll('[data-calc-target]')];
     const inAstrite = calcEl.querySelector('#in-astrite');
     const inLunite = calcEl.querySelector('#in-lunite');
@@ -320,7 +310,21 @@
     try {
       const raw = localStorage.getItem(CALC_KEY);
       if (raw) {
-        state = { ...defaults, ...JSON.parse(raw) };
+        const saved = JSON.parse(raw);
+        if (saved.overrides) {
+          state = { ...defaults, ...saved.overrides };
+        } else {
+          // Earlier versions saved the full 11/24 calculator state.
+          const legacyDefaults = {
+            ...defaults, astrite: 150, lunite: 5738, radiant: 0, forging: 5,
+            charPity: 5, weapPity: 19, coral: 28, guarantee: '5050',
+          };
+          for (const key of Object.keys(legacyDefaults)) {
+            if (Object.hasOwn(saved, key) && saved[key] !== legacyDefaults[key]) {
+              state[key] = saved[key];
+            }
+          }
+        }
       }
     } catch {
       // Fallback to snapshot defaults.
@@ -420,12 +424,19 @@
       }
 
       if (savedBadge) {
-        savedBadge.textContent = isDefaultState() ? '2026.11.24 基准快照' : '已自动保存自定义试算';
+        savedBadge.textContent = isDefaultState() ? snapshot.date + ' 基准快照' : '已自动保存自定义试算';
       }
 
       if (persist) {
         try {
-          localStorage.setItem(CALC_KEY, JSON.stringify(state));
+          if (isDefaultState()) {
+            localStorage.removeItem(CALC_KEY);
+          } else {
+            const overrides = Object.fromEntries(
+              Object.entries(state).filter(([key, value]) => value !== defaults[key])
+            );
+            localStorage.setItem(CALC_KEY, JSON.stringify({ overrides }));
+          }
         } catch {
           // Ignore storage errors.
         }
